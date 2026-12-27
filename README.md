@@ -93,12 +93,19 @@ season and restart on Node 20+. Unset it to disable lookups. Startup adds a
 single-row PostgreSQL table, `result_poll`, for the shared cooldown.
 
 After serving GET /api/matches, the server considers unplayed UCL, UEL and
-UECL games whose date has arrived (UTC, as in Admin → Ready for results).
-Visits trigger at most one check every 30 minutes across instances. Each
-check requests fixtures by UTC date for the newest pending date and one
-rotating older date, at most 96 requests per day. No visits or no eligible
-games means no provider requests. The first page load can show the previous
-state until the leaderboard broadcast refreshes the dashboard.
+UECL games dated today or yesterday in UTC. Older unplayed games remain
+available for manual entry. Visits trigger at most one check every 30 minutes
+across instances, with one request per eligible date (up to 96 automatic
+requests per day). No visits or no eligible games means no provider requests.
+The first page load can show the previous state until the leaderboard
+broadcast refreshes the dashboard.
+
+Admin → Match Results shows the latest check time, saved count, provider
+errors and unresolved fixtures. Refresh to see a background check finish.
+**Check now** immediately saves eligible results and bypasses the cooldown
+after the last check finishes. Each manual check uses up to two additional
+requests from the same API quota. If a check is interrupted, retry after
+one minute. GET and POST /api/admin/result-check require the admin code.
 
 Only a unique FT match with a recognized league-stage round, competition,
 date and both clubs in the correct home/away positions is saved. Scores
