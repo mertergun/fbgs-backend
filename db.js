@@ -96,6 +96,8 @@ async function initialize() {
     )
   `);
 
+  await pool.query('ALTER TABLE result_poll ADD COLUMN IF NOT EXISTS report JSONB');
+
   // AI-generated opponent intro (nullable for backward compat with rows that pre-date it).
   await pool.query(
     `ALTER TABLE matches ADD COLUMN IF NOT EXISTS opponent_context TEXT`
