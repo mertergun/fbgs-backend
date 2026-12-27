@@ -6,6 +6,7 @@ const WebSocket = require('ws');
 const crypto = require('crypto');
 const path = require('path');
 const { pool, initialize } = require('./db');
+const { createResultChecker } = require('./auto-results');
 const { buildRounds } = require('./public/rounds');
 
 const app = express();
@@ -143,12 +144,24 @@ app.get('/api/invite/:token', async (req, res) => {
   }
 });
 
+const checkResults = createResultChecker({
+  pool,
+  key: process.env.API_FOOTBALL_KEY?.trim(),
+  async notify(saved) {
+    await broadcastLeaderboard();
+    for (const { id, score, points } of saved) broadcastMatchLocked(id, score, points);
+  }
+});
+
 // GET /api/matches - Get all matches with user's guesses
 app.get('/api/matches', async (req, res) => {
   try {
     const { token } = req.query;
     const matchesResult = await pool.query('SELECT *, match_date::text AS fixture_date FROM matches ORDER BY tournament, team, match_date');
     const matches = matchesResult.rows;
+    res.once('finish', () => {
+      checkResults(matches).catch(err => console.warn('Automatic results unavailable:', err.message));
+    });
 
     if (!token) {
       return res.json(matches.map(formatMatch));
@@ -882,4 +895,3 @@ if (require.main === module) initialize().then(() => {
 });
 
 module.exports = { app, server, wss };
-
