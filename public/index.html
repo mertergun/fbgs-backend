@@ -719,7 +719,7 @@
                 <label for="weeklyRoundSelect" class="block font-bold mb-2">Avrupa turu</label>
                 <select id="weeklyRoundSelect" class="weekly-week-select p-2 rounded-lg border w-full" aria-controls="weeklyPredictions weeklyCompetition"></select>
             </div>
-            <section id="weeklyPredictions" class="card mt-6 hidden" aria-label="Haftalık tahminler"><h3 class="font-bold text-lg mb-2">Haftalık Tahminler</h3><p class="text-sm mb-3">Oda kilitlendiğinde tüm oyuncuların tahminleri görünür. WhatsApp için ekran görüntüsü alabilirsiniz.</p><div id="weeklyPredictionsContent"></div></section>
+            <section id="weeklyPredictions" class="card mt-6 hidden" aria-label="Haftalık tahminler"><h3 class="font-bold text-lg mb-2">Haftalık Tahminler</h3><p class="text-sm mb-3">Oda kilitlendiğinde aktif oyuncuların tahminleri görünür. WhatsApp için ekran görüntüsü alabilirsiniz.</p><div id="weeklyPredictionsContent"></div></section>
             <section id="weeklyCompetition" class="card mt-6" aria-label="Haftalık yarışma"><h3 class="font-bold text-lg mb-3">Haftalık Yarışma</h3><div id="weeklyCompetitionContent">Yükleniyor…</div></section>
         </div>
 
@@ -1473,6 +1473,10 @@ function renderLeaderboard() {
     const teamRow = document.getElementById('teamSummaryRow');
     if (!listContainer || !teamRow) return;
 
+    // The leaderboard defines active membership. Keep allGuesses intact for match details.
+    const activeIds = new Set(allLeaderboard.map(p => p.playerId));
+    const activeGuesses = allGuesses.filter(g => activeIds.has(g.playerId));
+
     // ----- Per-team summary cards -----
     teamRow.innerHTML = SCOREBOARD_TEAMS.map(team => {
         const meta = TEAM_META[team];
@@ -1482,7 +1486,7 @@ function renderLeaderboard() {
         const earned = played.reduce((sum, match) => sum + (Number(match.actualPoints) || 0), 0);
         const remainingMax = remaining.length * 3;
         const maximumPossible = earned + remainingMax;
-        const teamGuesses = allGuesses.filter(g => teamMatches.some(m => m.id === g.matchId));
+        const teamGuesses = activeGuesses.filter(g => teamMatches.some(m => m.id === g.matchId));
         const userGuessTotals = Object.values(teamGuesses.reduce((totals, guess) => {
             const userKey = guess.playerId || guess.playerName;
             totals[userKey] = (totals[userKey] || 0) + Number(guess.points);
@@ -1508,8 +1512,8 @@ function renderLeaderboard() {
     }).join('');
 
     // ----- Player leaderboard -----
-    if (allLeaderboard.length === 0 && allGuesses.length === 0) {
-        listContainer.innerHTML = '<div class="p-4 bg-white rounded-lg text-center text-gray-500 italic">Henüz tahmin yapılmamış. İlk tahminini sen yap!</div>';
+    if (allLeaderboard.length === 0) {
+        listContainer.innerHTML = '<div class="p-4 bg-white rounded-lg text-center text-gray-500 italic">Aktif oyuncu bulunamadı.</div>';
         return;
     }
 
@@ -1523,7 +1527,8 @@ function renderLeaderboard() {
         ])
     );
     allLeaderboard.forEach(player => {
-        playerMap[player.name] = {
+        playerMap[player.playerId] = {
+            playerId: player.playerId,
             name: player.name,
             correctCount: player.correctCount || 0,
             visibleCorrectCount: 0,
@@ -1535,25 +1540,8 @@ function renderLeaderboard() {
             icons:     { 'Galatasaray': [], 'Fenerbahçe': [], 'Beşiktaş': [], 'Trabzonspor': [] }
         };
     });
-    allGuesses.forEach(g => {
-        if (!playerMap[g.playerName]) {
-            playerMap[g.playerName] = {
-                name: g.playerName,
-                correctCount: 0,
-                visibleCorrectCount: 0,
-                leaderboardTotal: 0,
-                guesses: [],
-                // Points actually earned (only from played matches, only if correct)
-                earned:    { 'Galatasaray': 0, 'Fenerbahçe': 0, 'Beşiktaş': 0, 'Trabzonspor': 0 },
-                // Total points the player GUESSED for this team (regardless of correctness)
-                // This is the "projeksiyon" — sum of all guess values per team
-                projected: { 'Galatasaray': 0, 'Fenerbahçe': 0, 'Beşiktaş': 0, 'Trabzonspor': 0 },
-                // Max possible (3 per match) per team
-                totalMax:  { 'Galatasaray': 0, 'Fenerbahçe': 0, 'Beşiktaş': 0, 'Trabzonspor': 0 },
-                icons:     { 'Galatasaray': [], 'Fenerbahçe': [], 'Beşiktaş': [], 'Trabzonspor': [] }
-            };
-        }
-        const p = playerMap[g.playerName];
+    activeGuesses.forEach(g => {
+        const p = playerMap[g.playerId];
         p.guesses.push(g);
         const match = allMatches.find(m => m.id === g.matchId);
         if (!match) return;
@@ -1593,7 +1581,7 @@ function renderLeaderboard() {
         if (i === 0) trophy = '<span class="ml-2 text-yellow-500">🏆</span>';
         else if (i === 1) trophy = '<span class="ml-2 text-gray-400">🥈</span>';
         else if (i === 2) trophy = '<span class="ml-2 text-amber-700">🥉</span>';
-        const isMe = currentPlayer && p.name === currentPlayer.name;
+        const isMe = currentPlayer && p.playerId === currentPlayer.id;
 
         const teamBreakdown = SCOREBOARD_TEAMS.map(team => {
             const meta = TEAM_META[team];
@@ -2023,7 +2011,7 @@ function renderWeeklyPredictions(round) {
     box.append(content);
     const matches = allMatches.filter(m => round.matchIds.includes(m.id))
         .sort((a,b) => a.matchDate.localeCompare(b.matchDate) || String(a.id).localeCompare(String(b.id)));
-    const players = allLeaderboard.map(p => p.name);
+    const players = allLeaderboard;
     if (!players.length) { content.textContent = 'Oyuncu bulunamadı.'; return; }
     const legend = document.createElement('div');
     legend.className = 'weekly-legend';
@@ -2040,7 +2028,7 @@ function renderWeeklyPredictions(round) {
     table.className = 'weekly-matrix';
     const head = document.createElement('thead');
     const headerRow = document.createElement('tr');
-    ['Maç', ...players].forEach(value => {
+    ['Maç', ...players.map(p => p.name)].forEach(value => {
         const cell = document.createElement('th'); cell.textContent = value;
         headerRow.appendChild(cell);
     });
@@ -2053,9 +2041,9 @@ function renderWeeklyPredictions(round) {
         const team = document.createElement('strong'); team.textContent = match.team + ' – ' + match.opponent;
         const date = document.createElement('small'); date.textContent = match.matchDate.slice(5);
         label.append(team, date); row.appendChild(label);
-        players.forEach(name => {
+        players.forEach(({ playerId, name }) => {
             const cell = document.createElement('td');
-            const guess = allGuesses.find(g => g.matchId === match.id && g.playerName === name);
+            const guess = allGuesses.find(g => g.matchId === match.id && g.playerId === playerId);
             const status = !guess ? 'missing' : !match.played ? 'pending' : Number(guess.points) === Number(match.actualPoints) ? 'correct' : 'incorrect';
             const pill = document.createElement('span');
             pill.className = 'weekly-guess weekly-' + status;
@@ -2131,4 +2119,3 @@ window.onload = () => initApp();
 </script>
 </body>
 </html>
-

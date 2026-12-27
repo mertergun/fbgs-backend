@@ -467,6 +467,7 @@ async function getLeaderboard(roomId) {
   const result = await pool.query(sql, [roomId]);
   return result.rows.map((r, i) => ({
     rank: i + 1,
+    playerId: r.player_id,
     name: r.name,
     correctCount: parseInt(r.correct_count) || 0,
     totalPoints: parseInt(r.total_points) || 0
@@ -693,6 +694,7 @@ app.put('/api/admin/players/:id', requireAdmin, async (req, res) => {
     const result = await pool.query(`UPDATE players SET ${updates.join(', ')} WHERE id = $${i}`, params);
     if (result.rowCount === 0) return res.status(404).json({ error: 'Player not found' });
     res.json({ success: true });
+    if (isActive !== undefined) await broadcastLeaderboard();
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
