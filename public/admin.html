@@ -130,6 +130,18 @@
                     <h2 class="text-xl font-bold">Match Results</h2>
                     <button id="refresh-matches" class="btn btn-secondary btn-sm">Refresh</button>
                 </div>
+                <div class="card mb-4">
+                    <div class="flex items-center justify-between gap-3">
+                        <h3 class="font-bold">Automatic results</h3>
+                        <button id="check-results" class="btn btn-primary btn-sm" disabled>Check now</button>
+                    </div>
+                    <p class="text-sm text-gray-400 mt-1">Today and yesterday (UTC) · Check now saves finished results immediately.</p>
+                    <div id="check-status" class="mt-2 text-sm whitespace-pre-line" role="status"></div>
+                    <details id="check-pending" class="mt-2 text-sm" hidden>
+                        <summary class="cursor-pointer"></summary>
+                        <div class="mt-1 text-gray-300 whitespace-pre-line"></div>
+                    </details>
+                </div>
                 <div id="matches-list" class="space-y-3">
                     <p class="text-gray-400">Loading matches...</p>
                 </div>
@@ -389,10 +401,60 @@
             const time = Date.parse(raw);
             return Number.isFinite(time) ? time : Infinity;
         }
+        const checkButton = document.getElementById('check-results');
+        const checkStatus = document.getElementById('check-status');
+        const pendingPanel = document.getElementById('check-pending');
+        let checking = false;
+        let statusRequest = 0;
+        function renderCheck(data) {
+            const lines = [];
+            if (!data.enabled) lines.push('Disabled — configure API_FOOTBALL_KEY on the server.');
+            if (data.message) lines.push(data.message);
+            if (!data.checkedAt) lines.push('No checks yet.');
+            else {
+                const time = new Date(data.checkedAt);
+                lines.push('Last check · ' + time.toLocaleString());
+                const report = data.report;
+                if (report) {
+                    const state = report.errors.length ? 'Errors' : 'Success';
+                    lines.push([report.manual ? 'Manual' : 'Automatic', state, report.saved + ' saved'].join(' · '));
+                    for (const e of report.errors) lines.push(e.date + ' — ' + e.message);
+                } else lines.push(Date.now() - time.getTime() < 60000 ? 'Checking… Refresh shortly.' : 'Interrupted — retry available.');
+            }
+            if (!data.pending.some(m => m.eligible)) lines.push('No eligible fixtures.');
+            checkStatus.textContent = lines.join('\n');
+            pendingPanel.hidden = !data.pending.length;
+            pendingPanel.querySelector('summary').textContent = 'Unresolved matches (' + data.pending.length + ')';
+            pendingPanel.querySelector('div').textContent = data.pending.map(m =>
+                m.date + ' · ' + m.title + ' — ' + m.reason).join('\n');
+            checkButton.disabled = !data.enabled || !data.pending.some(m => m.eligible);
+        }
+        async function loadCheck(manual = false) {
+            if (checking) return;
+            const request = ++statusRequest;
+            checkButton.disabled = true;
+            if (manual) {
+                checking = true;
+                checkStatus.textContent = 'Checking results…';
+            }
+            try {
+                const data = await adminFetch('/api/admin/result-check', { method: manual ? 'POST' : 'GET' });
+                if (request !== statusRequest) return;
+                if (manual) await initMatches();
+                renderCheck(data);
+            } catch (error) {
+                if (request === statusRequest) checkStatus.textContent = error.message + ' — refresh to retry.';
+            } finally {
+                if (manual) checking = false;
+            }
+        }
+        checkButton.addEventListener('click', () => loadCheck(true));
+
         async function initMatches() {
             const container = document.getElementById('matches-list');
             try {
                 const matches = await adminFetch('/api/matches');
+                loadCheck();
                 const now = Date.now();
                 const groups = { ready: [], completed: [], upcoming: [] };
                 matches.forEach(m => {
