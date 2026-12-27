@@ -6,6 +6,7 @@ const WebSocket = require('ws');
 const crypto = require('crypto');
 const path = require('path');
 const { pool, initialize } = require('./db');
+const { createResultChecker, resultStatus } = require('./auto-results');
 const { buildRounds } = require('./public/rounds');
 
 const app = express();
@@ -143,12 +144,25 @@ app.get('/api/invite/:token', async (req, res) => {
   }
 });
 
+const footballKey = process.env.API_FOOTBALL_KEY?.trim();
+const checkResults = createResultChecker({
+  pool,
+  key: footballKey,
+  async notify(saved) {
+    await broadcastLeaderboard();
+    for (const { id, score, points } of saved) broadcastMatchLocked(id, score, points);
+  }
+});
+
 // GET /api/matches - Get all matches with user's guesses
 app.get('/api/matches', async (req, res) => {
   try {
     const { token } = req.query;
     const matchesResult = await pool.query('SELECT *, match_date::text AS fixture_date FROM matches ORDER BY tournament, team, match_date');
     const matches = matchesResult.rows;
+    res.once('finish', () => {
+      checkResults(matches).catch(err => console.warn('Automatic results unavailable:', err.message));
+    });
 
     if (!token) {
       return res.json(matches.map(formatMatch));
@@ -805,6 +819,22 @@ app.post('/api/admin/rooms/:id/unlock', requireAdmin, async (req, res) => {
   }
 });
 
+async function adminResultCheck(req, res) {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const read = async () => (await pool.query(
+      'SELECT *, match_date::text AS fixture_date FROM matches WHERE played IS NOT TRUE ORDER BY match_date DESC'
+    )).rows;
+    const message = req.method === 'POST' ? await checkResults(await read(), true) : undefined;
+    res.json({ message, ...await resultStatus(pool, await read(), footballKey) });
+  } catch (err) {
+    console.warn('Result diagnostics unavailable:', err.message);
+    res.status(500).json({ error: 'Result diagnostics unavailable' });
+  }
+}
+app.get('/api/admin/result-check', requireAdmin, adminResultCheck);
+app.post('/api/admin/result-check', requireAdmin, adminResultCheck);
+
 // POST /api/admin/results - Update match result
 app.post('/api/admin/results', requireAdmin, async (req, res) => {
   try {
@@ -882,4 +912,3 @@ if (require.main === module) initialize().then(() => {
 });
 
 module.exports = { app, server, wss };
-

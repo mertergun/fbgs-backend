@@ -84,3 +84,36 @@ entered against the wrong opponent, correct it separately in Admin.
 Surrounding league context follows the corrected dates using the checked-in TFF
 schedule. The October context migration is historical and intentionally rejects
 these corrected dates; do not rerun it against the November schedule.
+
+## Automatic league-phase results
+
+Set the server-only environment variable `API_FOOTBALL_KEY` to a direct
+[API-Football](https://www.api-football.com/) key with access to the fixture
+season and restart on Node 20+. Unset it to disable lookups. Startup adds a
+single-row PostgreSQL table, `result_poll`, for the shared cooldown.
+
+After serving GET /api/matches, the server considers unplayed UCL, UEL and
+UECL games dated today or yesterday in UTC. Older unplayed games remain
+available for manual entry. Visits trigger at most one check every 30 minutes
+across instances, with one request per eligible date (up to 96 automatic
+requests per day). No visits or no eligible games means no provider requests.
+The first page load can show the previous state until the leaderboard
+broadcast refreshes the dashboard.
+
+Admin → Match Results shows the latest check time, saved count, provider
+errors and unresolved fixtures. Refresh to see a background check finish.
+**Check now** immediately saves eligible results and bypasses the cooldown
+after the last check finishes. Each manual check uses up to two additional
+requests from the same API quota. If a check is interrupted, retry after
+one minute. GET and POST /api/admin/result-check require the admin code.
+
+Only a unique FT match with a recognized league-stage round, competition,
+date and both clubs in the correct home/away positions is saved. Scores
+always list the tracked club first. Team points are 3/1/0 and prediction
+scoring is unchanged. An incomplete response, unknown alias, postponed
+fixture or knockout remains for manual review. Check server logs for API
+errors and confirm season access if results remain pending.
+
+Use Admin → Completed matches to correct a result. Automatic writes recheck
+the fixture identity and played flag in the UPDATE, so a manual save during
+a lookup takes precedence. No external API key is needed for tests.

@@ -88,6 +88,16 @@ async function initialize() {
     )
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS result_poll (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      checked_at TIMESTAMPTZ NOT NULL,
+      cycle INTEGER NOT NULL
+    )
+  `);
+
+  await pool.query('ALTER TABLE result_poll ADD COLUMN IF NOT EXISTS report JSONB');
+
   // AI-generated opponent intro (nullable for backward compat with rows that pre-date it).
   await pool.query(
     `ALTER TABLE matches ADD COLUMN IF NOT EXISTS opponent_context TEXT`
@@ -177,4 +187,3 @@ async function initialize() {
 }
 
 module.exports = { pool, initialize, SEED_MATCHES };
-
